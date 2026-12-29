@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lalat Chat",
+  "version": "0.1.0",
+  "identifier": "id.lalatgaming.chat",
+  "build": {
+    "beforeDevCommand": "npm run build",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Lalat Chat",
+        "label": "main",
+        "width": 940,
+        "height": 680,
+        "minWidth": 390,
+        "minHeight": 510
+      },
+      {
+        "label": "private",
+        "url": "index.html?private",
+        "title": "Lalat Private",
+        "width": 380,
+        "height": 510,
+        "minWidth": 220,
+        "minHeight": 130,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
+      "capabilities": [
+        {
+          "identifier": "local",
+          "windows": [
+            "main",
+            "private"
+          ],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+          ]
+        },
+        {
+          "identifier": "drag",
+          "windows": [
+            "private"
+          ],
+          "permissions": [
+            "core:window:allow-set-position",
+            "core:window:allow-set-size"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/icon.icns",
+      "icons/icon.png"
+    ]
+  }
+}
