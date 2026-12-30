@@ -146,6 +146,25 @@ button {
 button svg {
   font-size: 18px;
 }
+.api-key-field {
+  position: relative;
+}
+.api-key-field input {
+  padding-right: 46px;
+}
+.api-key-field button {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.api-key-field button:enabled:hover {
+  background: var(--paper);
+}
 button:hover {
   filter: brightness(0.92);
 }

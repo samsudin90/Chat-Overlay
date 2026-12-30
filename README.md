@@ -4,10 +4,10 @@ POC pembaca chat publik YouTube untuk macOS Apple Silicon. Buka `release/Lalat C
 
 ## Uji cepat
 
-1. Klik **Coba demo** tanpa API key untuk 12 pesan berurutan. **Burst ×12** mengganti sesi dengan 12 pesan sekaligus. Label DEMO juga muncul di output jika BROADCAST aktif.
+1. Klik **Coba demo** tanpa API key untuk 12 pesan berurutan dari 12 penonton dengan avatar berbeda. **Burst ×12** mengganti sesi dengan 12 pesan sekaligus. Label DEMO juga muncul di output jika BROADCAST aktif.
 2. Geser lewat pegangan PRIVATE. Tarik sudut kanan bawah untuk mengubah ukuran. **Lock** menyembunyikan pegangan dan meneruskan klik. **Unlock** tersedia di kontrol atau ikon lalat di menu bar. **Selalu di atas** terpisah.
 3. Pilih 5 atau 10 pesan, lalu ulangi burst. Naiknya batas tidak mengembalikan pesan yang sudah dibuang. Perbesar tinggi jendela untuk melihat semua baris. Teks per pesan dibatasi tiga baris.
-4. **Stop demo** atau **Disconnect** membuang sesi, pesan dan token. Tutup jendela utama untuk keluar.
+4. **Stop demo** atau **Disconnect** membuang sesi, pesan dan token lanjutan YouTube. URL OBS tetap sama. Tutup jendela utama untuk keluar.
 
 ## YouTube
 
@@ -23,9 +23,9 @@ Satu worker Rust memanggil channels.list, search.list dan videos.list sesuai keb
 
 - Gunakan sumber capture card untuk game. Display Capture seluruh Mac bisa merekam PRIVATE dan kontrol, bahkan ketika BROADCAST mati. Mulai dari rekaman lokal singkat dan periksa hasilnya.
 - Coba Windowed Projector di Space yang sama jika overlay tertutup layar penuh native. Tauri dan tauri-runtime terkunci di 2.13.1 dengan transparent aktif tanpa macOSPrivateAPI.
-- BROADCAST mati setiap aplikasi dibuka. Aktifkan dengan sengaja. Salin seluruh URL lokal termasuk garis miring akhir ke **Sources → Browser** (misalnya 420 × 800). Ulangi setelah membuka ulang aplikasi karena token dan port berubah. Jaga kerahasiaan URL selama sesi.
+- BROADCAST mati setiap aplikasi dibuka. Aktifkan dengan sengaja. Salin seluruh URL lokal termasuk garis miring akhir ke **Sources → Browser** (misalnya 420 × 800). Cukup pasang sekali setelah memperbarui dari versi URL sementara. Port dan token disimpan di `~/Library/Application Support/id.lalatgaming.chat/obs.json` khusus pengguna Mac ini. Jaga kerahasiaan URL. Jika port sedang dipakai, tutup proses yang memakainya lalu aktifkan BROADCAST lagi. Jika OBS dibuka lebih dulu dan halaman kosong, refresh Browser Source setelah Lalat Chat berjalan.
 - Axum hanya mendengarkan di 127.0.0.1. Browser Source berlangganan SSE tanpa kontrol, pengaturan atau API key. Matikan BROADCAST untuk mengosongkan output sambil mempertahankan PRIVATE. Jika URL gagal tersalin, pilih kolom URL dan tekan ⌘C.
-- Aset asli tersedia di `src/assets/insects/fly.png`. Daftarkan ID tambahan di `src-tauri/src/chat/avatars.rs` dan aset di `src/main.tsx`. Pemetaan hash ID channel ke ID ilustrasi dicatat di avatars.tsv dalam folder konfigurasi. Pertahankan ID lama.
+- Aset asli tersedia di `src/assets/insects/fly.png`. Daftarkan ID tambahan di `src-tauri/src/chat/avatars.rs` dan simpan PNG di `src/assets/insects/`. Pemetaan hash ID channel ke ID ilustrasi dicatat di avatars-pack.tsv dalam folder konfigurasi. Pertahankan ID lama.
 
 ## Pengembangan
 
@@ -51,7 +51,7 @@ Tes SSE membuka port loopback sementara. Build frontend diperlukan sebelum kompi
 ## Hasil verifikasi
 
 - Build TypeScript/Vite dan paket macOS arm64 berhasil. Tanda tangan ad hoc terverifikasi dan ZIP lolos uji integritas. PNG di src/assets/insects/fly.png identik dengan avatar-lalat.png.
-- Delapan tes Rust lulus. Cakupannya meliputi pilihan live, parsing video, error API, simulasi putus dan token, normalisasi, pemetaan avatar, batas 5/10 dengan replay ID, serta HTTP/SSE loopback. Tes SSE memeriksa OFF → ON → OFF sambil mempertahankan pesan privat.
+- Sebelas tes Rust lulus, termasuk persistensi URL setelah restart dan konflik port. Cakupannya meliputi pilihan live, parsing video, error API, simulasi putus dan token, normalisasi, pemetaan avatar, batas 5/10 dengan replay ID, serta HTTP/SSE loopback. Tes SSE memeriksa OFF → ON → OFF sambil mempertahankan pesan privat.
 - Pada aplikasi macOS, demo berurutan dan burst menampilkan lima pesan terakhir, teks Unicode dan HTML literal. Perubahan ukuran dan posisi tersimpan. Status tombol Lock/Unlock berubah dan BROADCAST kembali mati setelah aplikasi dimulai ulang.
 - Belum diverifikasi dengan API key asli, live YouTube, izin Keychain, klik menembus ke aplikasi lain, Unlock lewat menu bar, transparansi di atas proyektor, atau output OBS. Pengujian tidak mengirim chat maupun memulai siaran.
 

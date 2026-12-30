@@ -1,0 +1,5 @@
+Perbarui Lalat Chat agar punya 12 avatar serangga berbeda, termasuk lalat asli di `src/assets/insects/fly.png`. Jadikan lalat ini acuan untuk 11 avatar baru. Gunakan palet merah tomat, krem hangat dan hitam arang, garis komik tebal, ekspresi usil, serta siluet yang jelas pada ukuran 38 px. Simpan setiap avatar sebagai PNG transparan lokal di `src/assets/insects/`.
+
+Pilih avatar di Rust dengan hash stabil dari ID channel YouTube. Penonton yang sama harus mendapat avatar yang sama meski berganti nama atau aplikasi dibuka ulang. Gunakan pemetaan yang sama di pratinjau, PRIVATE dan BROADCAST. Hindari pemetaan lama yang memberikan lalat kepada semua penonton. Jika ID channel tidak tersedia, gunakan ID pesan sebagai cadangan tanpa menganggap nama tampilan sebagai identitas.
+
+Perbarui Coba demo dan Burst ×12 agar 12 penonton contoh menampilkan seluruh variasi melalui algoritme yang sama tanpa API key. Pertahankan batas 5 atau 10 pesan dan URL OBS yang stabil. Uji konsistensi dan variasi avatar, lalu bangun ulang paket macOS.

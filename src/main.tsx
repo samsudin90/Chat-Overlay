@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import {
   getCurrentWindow,
   LogicalSize,
@@ -71,11 +70,14 @@ const labels: Record<string, string> = {
   quota_exhausted: "Kuota habis",
   error: "Gagal terhubung",
 };
-const assets: Record<string, string> = { fly };
+const assets = import.meta.glob<string>("./assets/insects/*.png", {
+  eager: true,
+  import: "default",
+});
 function ChatRow({ m }: { m: Message }) {
   return (
     <article>
-      <img alt="" src={assets[m.avatar] ?? fly} />
+      <img alt="" src={assets[`./assets/insects/${m.avatar}.png`]} />
       <div>
         <b dir="auto">{m.displayName}</b>
         <p dir="auto">{m.text}</p>
@@ -99,9 +101,43 @@ function BroadcastOverlay() {
   const [feed, set] = useState(empty);
   useEffect(() => {
     const stream = new EventSource("./events");
+    // OBS keeps the document alive when the desktop server restarts. SSE
+    // reconnects on its own, but the old JS and CSS stay in memory.
+    const controller = new AbortController();
+    const currentAssets = (doc: Document) =>
+      Array.from(
+        doc.querySelectorAll(
+          'script[src^="./assets/"],link[href^="./assets/"]',
+        ),
+      )
+        .map((node) => node.getAttribute("src") ?? node.getAttribute("href"))
+        .join("|");
+    const loaded = currentAssets(document);
+    stream.onopen = async () => {
+      try {
+        const page = await fetch("./", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!page.ok) return;
+        const next = new DOMParser().parseFromString(
+          await page.text(),
+          "text/html",
+        );
+        if (next.querySelector("#root") && currentAssets(next) !== loaded) {
+          stream.close();
+          location.reload();
+        }
+      } catch {
+        // A failed version check must not interrupt chat delivery.
+      }
+    };
     stream.onmessage = (e) => set(JSON.parse(e.data));
     stream.onerror = () => set(empty);
-    return () => stream.close();
+    return () => {
+      controller.abort();
+      stream.close();
+    };
   }, []);
   return <Chat feed={feed} />;
 }
@@ -175,10 +211,12 @@ function SettingsPage({ v }: { v: View }) {
   const [handle, H] = useState(v.settings.handle),
     [video, V] = useState(""),
     [key, K] = useState(""),
+    [showKey, setShowKey] = useState(false),
     [direct, D] = useState(false),
     [error, E] = useState(""),
     [copied, C] = useState(false);
   const { settings: s, feed, status } = v;
+  const keyAction = showKey ? "Sembunyikan API key" : "Tampilkan API key";
   const active = [
     "discovering",
     "connecting",
@@ -187,6 +225,7 @@ function SettingsPage({ v }: { v: View }) {
     "select_live",
   ].includes(status);
   const run = async (action: string, id = direct ? video : "") => {
+    setShowKey(false);
     E("");
     if (!isTauri()) return E("Jalankan Lalat Chat melalui npm run desktop.");
     if (action === "connect" && !key.trim() && !s.saved)
@@ -212,13 +251,19 @@ function SettingsPage({ v }: { v: View }) {
     invoke("option", { k, on }).catch((e) => E(String(e)));
   };
   const copy = async () => {
+    if (!v.url) return;
+    E("");
     try {
       await navigator.clipboard.writeText(v.url);
-      C(true);
-      setTimeout(() => C(false), 1800);
     } catch {
-      E("Pilih URL lalu tekan ⌘C.");
+      const input = document.querySelector<HTMLInputElement>("#url");
+      input?.focus();
+      input?.select();
+      if (!input || !document.execCommand("copy"))
+        return E("Pilih URL lalu tekan ⌘C.");
     }
+    C(true);
+    setTimeout(() => C(false), 1800);
   };
   return (
     <main>
@@ -241,21 +286,43 @@ function SettingsPage({ v }: { v: View }) {
               run(active ? "stop" : "connect");
             }}
           >
-            <label>
+            <label htmlFor="api-key">
               API key{" "}
               <span>
                 <Key />
                 {s.saved ? "Tersimpan di Keychain" : "macOS Keychain"}
               </span>
             </label>
-            <input
-              type="password"
-              aria-label="API key"
-              autoComplete="off"
-              placeholder={s.saved ? "••••••••••••" : "Masukkan API key"}
-              value={key}
-              onChange={(e) => K(e.target.value)}
-            />
+            <div className="api-key-field">
+              <input
+                id="api-key"
+                type={showKey ? "text" : "password"}
+                aria-label="API key"
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder={s.saved ? "••••••••••••" : "Masukkan API key"}
+                value={key}
+                onChange={(e) => {
+                  K(e.target.value);
+                  if (!e.target.value) setShowKey(false);
+                }}
+              />
+              <button
+                type="button"
+                disabled={!key}
+                aria-label={keyAction}
+                title={
+                  s.saved && !key
+                    ? "Hanya API key yang baru diketik bisa ditampilkan"
+                    : keyAction
+                }
+                onClick={() => setShowKey((visible) => !visible)}
+              >
+                {showKey ? <EyeSlash /> : <Eye />}
+              </button>
+            </div>
             <label htmlFor="source">
               {direct ? "URL atau ID video" : "Handle channel"}
               <button type="button" className="link" onClick={() => D(!direct)}>
@@ -344,9 +411,14 @@ function SettingsPage({ v }: { v: View }) {
                   id="url"
                   readOnly
                   value={v.url}
+                  placeholder="Menunggu URL lokal…"
                   onFocus={(e) => e.target.select()}
                 />
-                <button aria-label="Salin URL" onClick={copy}>
+                <button
+                  aria-label={copied ? "URL tersalin" : "Salin URL"}
+                  disabled={!v.url}
+                  onClick={copy}
+                >
                   {copied ? <Check /> : <Copy />}
                 </button>
               </div>
@@ -412,8 +484,14 @@ function Desktop() {
   const [view, set] = useState<View | null>(isTauri() ? null : initial);
   useEffect(() => {
     if (!isTauri()) return;
-    const off = listen<View>("view", (e) => set(e.payload));
-    off.then(() => invoke<View>("snapshot")).then(set);
+    // The private window receives a redacted view without the OBS URL.
+    const current = getCurrentWindow();
+    const off = current.listen<View>(current.label + "-view", (e) =>
+      set(e.payload),
+    );
+    off
+      .then(() => invoke<View>("snapshot"))
+      .then((v) => set((prev) => prev ?? v));
     return () => {
       off.then((f) => f());
     };

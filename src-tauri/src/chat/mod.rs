@@ -85,7 +85,7 @@ impl Session {
         if !self.seen.insert(m.id.clone()) {
             return;
         }
-        m.avatar = self.avatars.assign(m.author_channel_id.as_deref());
+        m.avatar = self.avatars.assign(m.author_channel_id.as_deref(), &m.id);
         self.order.push_back(m.id.clone());
         if self.order.len() > 2000 {
             self.seen.remove(&self.order.pop_front().unwrap());
@@ -99,9 +99,24 @@ impl Session {
         }
     }
 }
+// Sample channel IDs cover each avatar once through the production hash.
+const VIEWERS: [(&str, &str); 12] = [
+    ("RakaGG", "preview-0"),
+    ("Nisa", "preview-1"),
+    ("SemutKecil", "preview-2"),
+    ("Yuki", "preview-3"),
+    ("Zee", "preview-4"),
+    ("Bagas", "preview-5"),
+    ("Luna", "preview-6"),
+    ("Om Kumbang", "preview-7"),
+    ("Kiki", "preview-8"),
+    ("Dimas", "preview-9"),
+    ("Lala", "preview-18"),
+    ("Bimo", "preview-19"),
+];
 pub async fn demo(app: tauri::AppHandle, g: u64, burst: bool) {
     use tauri::Manager;
-    let names = ["RakaGG", "Nisa", "Om Kumbang", "Yuki", "Zee", "Bagas"];
+
     let lines = [
         "Halo dari Bandung!",
         "Gas terus bang 🔥",
@@ -123,8 +138,8 @@ pub async fn demo(app: tauri::AppHandle, g: u64, burst: bool) {
         app.state::<Shared>().update(g, |s| {
             s.push(Message {
                 id: i.to_string(),
-                display_name: names[i % 6].into(),
-                author_channel_id: Some(format!("demo-{}", i % 6)),
+                display_name: VIEWERS[i].0.into(),
+                author_channel_id: Some(VIEWERS[i].1.into()),
                 text: line.to_string(),
                 r#type: "textMessageEvent".into(),
                 ..Default::default()
@@ -135,6 +150,24 @@ pub async fn demo(app: tauri::AppHandle, g: u64, burst: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn demo_covers_pack() {
+        let mut s = Session::default();
+        let mut seen = HashSet::new();
+        for (name, channel) in VIEWERS {
+            s.push(Message {
+                id: channel.into(),
+                display_name: name.into(),
+                author_channel_id: Some(channel.into()),
+                ..Default::default()
+            });
+            let id = s.view.feed.messages.back().unwrap().avatar.clone();
+            assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../src/assets/insects/{id}.png"))
+                .is_file());
+            assert!(seen.insert(id));
+        }
+    }
     #[test]
     fn limits_and_replay() {
         for n in [5, 10] {

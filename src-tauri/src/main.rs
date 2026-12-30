@@ -81,6 +81,15 @@ fn toggle(a: &AppHandle, k: &str, on: bool) -> Result<(), String> {
         _ => return Err("Opsi tidak dikenal".into()),
     }
     .map_err(|e| e.to_string())?;
+    let shared = a.state::<Shared>();
+    if k == "broadcast" && on && shared.1.borrow().url.is_empty() {
+        let dir = a.path().app_config_dir().map_err(|e| e.to_string())?;
+        let url=overlay::serve(shared.1.subscribe(),&dir).map_err(|err|match err.kind(){
+            std::io::ErrorKind::AddrInUse=>"Port OBS sedang dipakai. Tutup aplikasi lain yang memakai port ini, lalu aktifkan lagi.",
+            _=>"Tidak bisa membaca atau menyimpan konfigurasi OBS. Periksa obs.json di folder pengaturan."
+        })?;
+        shared.change(|s| s.view.url = url);
+    }
     let mut result = Ok(());
     a.state::<Shared>().change(|s| {
         match k {
@@ -172,18 +181,19 @@ fn main() {
             session.view.settings = settings;
             session.status("idle", "");
             let (tx, mut rx) = tokio::sync::watch::channel(session.view.clone());
-            session.view.url = overlay::serve(rx.clone())?;
+            session.view.url =
+                overlay::serve(rx.clone(), &a.path().app_config_dir()?).unwrap_or_default();
             tx.send_replace(session.view.clone());
             app.manage(Shared(Mutex::new(session), tx));
             let emit = a.clone();
             tauri::async_runtime::spawn(async move {
                 while rx.changed().await.is_ok() {
                     let mut v = rx.borrow_and_update().clone();
-                    let _ = emit.emit_to("main", "view", &v);
+                    let _ = emit.emit_to("main", "main-view", &v);
                     v.settings = Settings::default();
                     v.url.clear();
                     v.choices.clear();
-                    let _ = emit.emit_to("private", "view", &v);
+                    let _ = emit.emit_to("private", "private-view", &v);
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             });

@@ -209,6 +209,8 @@ fn normalize(item: wire::Item) -> Option<Message> {
     })
 }
 fn grpc_error(e: tonic::Status) -> Error {
+    // Only log the code, never the API key, chat contents or request metadata.
+    eprintln!("YouTube StreamList RPC status: {:?}", e.code());
     match e.code() {
         Code::Unavailable
         | Code::DeadlineExceeded
@@ -232,17 +234,17 @@ impl Cursor {
         if !page.token.is_empty() {
             self.token.clone_from(&page.token)
         }
-        if !page.items.is_empty() {
-            self.failures = 0
-        }
     }
     fn delay(&mut self) -> Duration {
         self.failures = (self.failures + 1).min(6);
         Duration::from_millis((1000 << self.failures) + rand::random_range(0..1000))
     }
 }
-async fn stream(shared: &Shared, g: u64, key: &str, chat: &str, cursor: &mut Cursor) -> Result<()> {
-    let channel = Channel::from_static("https://youtube.googleapis.com")
+// A normal server-side EOF is a continuation, not a failed connection.
+const RESUME_DELAY: Duration = Duration::from_secs(3);
+const HEALTHY_CONNECTION: Duration = Duration::from_secs(30);
+async fn open_channel() -> Result<Channel> {
+    Channel::from_static("https://youtube.googleapis.com")
         .tls_config(ClientTlsConfig::new().with_webpki_roots())
         .map_err(|_| NET)?
         .connect_timeout(Duration::from_secs(15))
@@ -250,7 +252,16 @@ async fn stream(shared: &Shared, g: u64, key: &str, chat: &str, cursor: &mut Cur
         .keep_alive_timeout(Duration::from_secs(20))
         .connect()
         .await
-        .map_err(|_| NET)?;
+        .map_err(|_| NET)
+}
+async fn stream(
+    shared: &Shared,
+    g: u64,
+    channel: Channel,
+    key: &str,
+    chat: &str,
+    cursor: &mut Cursor,
+) -> Result<()> {
     let mut grpc = tonic::client::Grpc::new(channel);
     grpc.ready().await.map_err(|_| NET)?;
     let mut req = tonic::Request::new(wire::Request {
@@ -271,9 +282,17 @@ async fn stream(shared: &Shared, g: u64, key: &str, chat: &str, cursor: &mut Cur
         .await
         .map_err(grpc_error)?
         .into_inner();
-    shared.update(g, |s| s.status("connected", ""));
+    let mut received_page = false;
+    let started = std::time::Instant::now();
     while let Some(page) = incoming.message().await.map_err(grpc_error)? {
         cursor.advance(&page);
+        if started.elapsed() >= HEALTHY_CONNECTION {
+            cursor.failures = 0;
+        }
+        if !received_page {
+            shared.update(g, |s| s.status("connected", ""));
+            received_page = true;
+        }
         let ended = !page.offline.is_empty()
             || page
                 .items
@@ -288,7 +307,12 @@ async fn stream(shared: &Shared, g: u64, key: &str, chat: &str, cursor: &mut Cur
             return Err(END);
         }
     }
-    Err(NET)
+    if received_page && !cursor.token.is_empty() {
+        Ok(())
+    } else {
+        eprintln!("YouTube StreamList ended without a usable page/token");
+        Err(NET)
+    }
 }
 async fn connect(a: &AppHandle, g: u64, handle: String, video: String, key: String) -> Result<()> {
     let state = a.state::<Shared>();
@@ -333,9 +357,28 @@ async fn connect(a: &AppHandle, g: u64, handle: String, video: String, key: Stri
         .await?;
     let chat = chat_id(&info)?;
     let mut cursor = Cursor::default();
+    // Tonic's Channel reconnects transports if necessary; reuse it across RPCs.
+    let mut channel: Option<Channel> = None;
     loop {
-        match stream(&state, g, &api.key, chat, &mut cursor).await {
+        let result = match &channel {
+            Some(c) => stream(&state, g, c.clone(), &api.key, chat, &mut cursor).await,
+            None => match open_channel().await {
+                Ok(c) => {
+                    channel = Some(c.clone());
+                    stream(&state, g, c, &api.key, chat, &mut cursor).await
+                }
+                Err(e) => Err(e),
+            },
+        };
+        match result {
+            Ok(()) => {
+                // Resume via nextPageToken without flashing the reconnect state.
+                // Pace short server-side EOFs so they cannot create a tight quota loop.
+                cursor.failures = 0;
+                tokio::time::sleep(RESUME_DELAY).await;
+            }
             Err(NET) => {
+                channel = None;
                 let delay = cursor.delay();
                 state.update(g, |s| {
                     s.status(
@@ -423,6 +466,12 @@ mod tests {
         for n in [2, 4, 8, 16, 32, 64, 64] {
             assert_eq!(c.delay().as_secs(), n)
         }
+        // A single page followed by another failure must not reset backoff.
+        c.advance(&wire::Page {
+            items: vec![wire::Item::default()],
+            ..Default::default()
+        });
+        assert_eq!(c.delay().as_secs(), 64);
         c.advance(&wire::Page::default());
         assert_eq!(c.token, "resume");
     }
